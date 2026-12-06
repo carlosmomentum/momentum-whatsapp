@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Momentum · Prueba de WhatsApp</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/demo.js" defer></script>
+</head>
+<body>
+<main>
+<header><p class="brand">MOMENTUM</p><h1>Prueba de WhatsApp</h1><p>Simulación con datos ficticios</p></header>
+<div class="columns">
+<section>
+<h2>Cliente</h2>
+<label for="cliente">Remitente simulado</label>
+<select id="cliente">
+<option value="habitual">Cliente habitual</option>
+<option value="primera">Primera compra</option>
+<option value="duplicado">Nombre repetido</option>
+<option value="distinto">Otro número</option>
+<option value="venta">Consulta de venta</option>
+</select>
+<p id="pista"></p>
+<div id="chat" role="log" aria-label="Mensajes de la conversación"></div>
+<form id="chat-form">
+<label for="mensaje">Tu mensaje</label>
+<div class="compose"><input id="mensaje" required maxlength="2048" placeholder="Hola, hice un pedido"><button>Enviar</button></div>
+</form>
+</section>
+<section>
+<h2>Equipo</h2>
+<p id="estado" role="status"></p>
+<button id="pausa" type="button">Pausar automatización</button>
+<h3>Bolsas de prueba</h3><ul id="bolsas"></ul>
+<h3>Auditoría</h3><ul id="auditoria"></ul>
+</section>
+</div>
+</main>
+</body>
+</html>

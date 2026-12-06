@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: momentum-wa-pruebas
+    runtime: python
+    plan: free
+    branch: desarrollo
+    autoDeployTrigger: "off"
+    buildCommand: python3 -m compileall -q momentum
+    startCommand: MOM_PORT="$PORT" MOM_BASE_URL="$RENDER_EXTERNAL_URL" python3 -m momentum serve
+    healthCheckPath: /health
+    envVars:
+      - key: MOM_HOST
+        value: 0.0.0.0
+      - key: MOM_MODE
+        value: meta-test
+      - key: MOM_TENANT
+        value: momentum
+      - key: META_TEST_APPROVED
+        sync: false
+      - key: META_GRAPH_VERSION
+        value: v25.0
+      - key: META_TEST_WABA_ID
+        sync: false
+      - key: META_TEST_PHONE_NUMBER_ID
+        sync: false
+      - key: META_TEST_RECIPIENTS
+        sync: false
+      - key: MOM_META_SEED_RECIPIENT
+        sync: false
+      - key: META_TEST_ACCESS_TOKEN
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+      - key: META_VERIFY_TOKEN
+        generateValue: true
+      - key: MOM_DATA_SECRET
+        generateValue: true
