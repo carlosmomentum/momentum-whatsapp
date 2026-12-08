@@ -7,6 +7,7 @@ import sqlite3
 from . import team
 
 from .config import Config
+from .meta_setup import subscribe_test_account
 from .server import run, set_pause, snapshot
 from .store import Store, now
 from .transport import PHONE
@@ -34,6 +35,13 @@ def main():
                     INSERT OR IGNORE INTO bags(tenant,id,name,item,cop,owner) VALUES(?,?,?,?,?,?)
                 """, (cfg.tenant, "META-PRIMERA-PRUEBA", "comprador ficticio",
                       "1 oversize de prueba", 65000, fixture_recipient))
+        subscribe_app = os.getenv("MOM_META_SUBSCRIBE_APP_ID")
+        if subscribe_app:
+            try:
+                status = subscribe_test_account(cfg, subscribe_app)
+            except ValueError as error:
+                parser.error(str(error))
+            print(f"Suscripción de WhatsApp de prueba: {status}", flush=True)
         run(cfg, store)
         return
     if args.command == "seed":
