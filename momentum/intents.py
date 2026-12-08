@@ -1,6 +1,7 @@
 """Clasificación opcional para ensayos con conversaciones ficticias."""
 import json
 import logging
+from time import monotonic
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
@@ -32,8 +33,9 @@ class OpenAIIntents:
         request = Request("https://api.openai.com/v1/responses",
                           data=json.dumps(payload).encode(),
                           headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.key})
+        started = monotonic()
         try:
-            with self.opener.open(request, timeout=4) as response:
+            with self.opener.open(request, timeout=12) as response:
                 result = json.load(response)
             if result.get("status") != "completed":
                 logger.warning("OpenAI devolvió una respuesta incompleta")
@@ -47,8 +49,10 @@ class OpenAIIntents:
                 logger.warning("OpenAI devolvió una clasificación inesperada")
         except HTTPError as error:
             logger.warning("OpenAI rechazó la solicitud con HTTP %s", error.code)
-        except (URLError, OSError):
-            logger.warning("No se pudo completar la conexión con OpenAI")
+        except (URLError, OSError) as error:
+            cause = error.reason if isinstance(error, URLError) else error
+            logger.warning("Conexión con OpenAI falló (%s) después de %.1f s",
+                           type(cause).__name__, monotonic() - started)
         except (ValueError, TypeError, KeyError, AttributeError):
             logger.warning("No se pudo interpretar la respuesta de OpenAI")
         return None
