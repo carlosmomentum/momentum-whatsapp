@@ -7,6 +7,7 @@ import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
 from . import meta_trial, team
@@ -285,8 +286,13 @@ def run(cfg, store):
     def work():
         while not stop.is_set():
             try:
+                started = monotonic()
                 inbound = process_one(store, cfg.tenant, cfg.sim, cfg.classifier)
+                processed = monotonic()
                 outbound = cfg.sender and send_one(store, cfg.tenant, cfg.sender)
+                if outbound:
+                    logging.warning("Prueba WhatsApp: procesamiento %.2f s, envío a Meta %.2f s",
+                                    processed - started, monotonic() - processed)
                 if not (inbound or outbound):
                     stop.wait(0.15)
             except Exception:
