@@ -63,7 +63,7 @@ def respond(store, db, tenant, sender, body, hint=None):
     msg = " ".join(re.sub(r"[¿?¡!.,]", " ", normalized).split())
     if POST_SALE.search(msg):
         return team("posventa")
-    if re.search(r"\b(?:asesor[ae]?|persona|no tengo (?:el )?codigo|no me dieron (?:el )?codigo)\b", msg):
+    if re.search(r"\b(?:as{1,2}esor[ae]?|persona|no tengo (?:el )?codigo|no me dieron (?:el )?codigo)\b", msg):
         return team("asesor_solicitado")
     if CONFIRM.fullmatch(msg) and chat["shared"]:
         if not bags.verified(sender, chat["shared"]):
