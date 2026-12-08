@@ -44,4 +44,4 @@ class TestBags:
         return True
 
     def confirm(self, sender, bag):
-        return self.store.confirm(self.db, self.tenant, bag, sender)
+        return self.store.confirm(self.db, self.tenant, bag, sender, "chat")

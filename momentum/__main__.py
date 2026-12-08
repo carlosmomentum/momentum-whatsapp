@@ -2,6 +2,9 @@ import argparse
 import json
 import os
 import secrets
+import sqlite3
+
+from . import team
 
 from .config import Config
 from .server import run, set_pause, snapshot
@@ -14,7 +17,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["serve", "seed", "equipo", "pausar", "reanudar",
                                             "revocar", "revincular", "liberar", "emitir-codigo",
-                                            "bolsa-prueba", "bolsa-sin-vinculo", "casos"])
+                                            "bolsa-prueba", "bolsa-sin-vinculo", "casos",
+                                            "crear-cuenta-prueba", "revocar-cuenta-prueba"])
     parser.add_argument("value", nargs="*")
     args = parser.parse_args()
     cfg = Config()
@@ -27,7 +31,7 @@ def main():
                 parser.error("La bolsa inicial requiere un destinatario autorizado de Meta de prueba")
             with store.transaction() as db:
                 db.execute("""
-                    INSERT OR IGNORE INTO bags VALUES(?,?,?,?,?,?,NULL,NULL,NULL)
+                    INSERT OR IGNORE INTO bags(tenant,id,name,item,cop,owner) VALUES(?,?,?,?,?,?)
                 """, (cfg.tenant, "META-PRIMERA-PRUEBA", "comprador ficticio",
                       "1 oversize de prueba", 65000, fixture_recipient))
         run(cfg, store)
@@ -41,9 +45,24 @@ def main():
         set_pause(store, cfg.tenant, args.command == "pausar")
         return
     counts = {"equipo": 0, "revocar": 1, "revincular": 2, "liberar": 1, "emitir-codigo": 1,
-              "bolsa-prueba": 1, "bolsa-sin-vinculo": 0, "casos": 0}
+              "bolsa-prueba": 1, "bolsa-sin-vinculo": 0, "casos": 0,
+              "crear-cuenta-prueba": 2, "revocar-cuenta-prueba": 1}
     if len(args.value) != counts[args.command]:
         parser.error("Cantidad incorrecta de argumentos")
+    if args.command in {"crear-cuenta-prueba", "revocar-cuenta-prueba"}:
+        if not cfg.team_test:
+            parser.error("Habilitá MOM_TEAM_TEST=yes en simulación y deshabilitá la consola web ficticia")
+        with store.transaction() as db:
+            try:
+                if args.command == "crear-cuenta-prueba":
+                    token = team.create_account(db, cfg.tenant, *args.value)
+                elif not team.revoke_account(db, cfg.tenant, args.value[0]):
+                    parser.error("Cuenta inexistente o ya revocada")
+            except (ValueError, sqlite3.IntegrityError):
+                parser.error("Alias o rol inválido, o cuenta ya existente")
+        if args.command == "crear-cuenta-prueba":
+            print(token)
+        return
     with store.transaction() as db:
         tenant = cfg.tenant
         if args.command == "equipo":
@@ -59,7 +78,7 @@ def main():
             if cfg.sim or (phone is not None and phone not in cfg.recipients):
                 parser.error("Usá únicamente un destinatario autorizado de Meta de prueba")
             bag_id = "META-" + secrets.token_hex(5).upper()
-            db.execute("INSERT INTO bags VALUES(?,?,?,?,?,?,NULL,NULL,NULL)",
+            db.execute("INSERT INTO bags(tenant,id,name,item,cop,owner) VALUES(?,?,?,?,?,?)",
                        (tenant, bag_id, "comprador ficticio", "1 oversize de prueba", 65000, phone))
             store.record(db, tenant, "bolsa_sintetica_meta", bag_id)
             print(bag_id)
@@ -68,8 +87,9 @@ def main():
         if args.command == "liberar":
             if not PHONE.fullmatch(bag):
                 parser.error("Identidad internacional inválida")
-            db.execute("UPDATE chats SET stage='idle',tries=0,shared=NULL,candidate=NULL WHERE tenant=? AND sender=?",
+            db.execute("UPDATE chats SET stage='idle',tries=0,shared=NULL,candidate=NULL,reason=NULL WHERE tenant=? AND sender=?",
                        (tenant, bag))
+            db.execute("DELETE FROM case_assignments WHERE tenant=? AND sender=?", (tenant, bag))
             store.record(db, tenant, "atencion_liberada")
             return
         row = db.execute("SELECT owner,confirmed FROM bags WHERE tenant=? AND id=?",

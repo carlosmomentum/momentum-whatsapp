@@ -27,6 +27,10 @@ class Config:
         self.port = int(get("MOM_PORT") or 3000)
         self.base = get("MOM_BASE_URL") or f"http://127.0.0.1:{self.port}"
         self.demo = self.sim and get("MOM_DEMO_WEB") == "1"
+        self.team_test = self.sim and not self.demo and get("MOM_TEAM_TEST") == "yes"
+        origin = urlsplit(self.base)
+        if self.team_test and origin.scheme != "https" and self.host not in {"127.0.0.1", "::1"}:
+            raise ValueError("Las cuentas de prueba necesitan HTTPS o un servidor local")
         self.recipients = set(filter(None, get("META_TEST_RECIPIENTS", "").split(",")))
         self.classifier = None
         if get("MOM_OPENAI_TEST") == "yes":

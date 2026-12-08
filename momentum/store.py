@@ -11,12 +11,12 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS database_mode (id INTEGER PRIMARY KEY CHECK(id=1), mode TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS bags (
     tenant TEXT, id TEXT, name TEXT, item TEXT, cop INTEGER,
-    owner TEXT, code TEXT, code_expires INTEGER, confirmed INTEGER,
+    owner TEXT, code TEXT, code_expires INTEGER, confirmed INTEGER, confirmation_source TEXT,
     PRIMARY KEY (tenant, id)
 );
 CREATE TABLE IF NOT EXISTS chats (
     tenant TEXT, sender TEXT, stage TEXT DEFAULT 'idle', candidate TEXT,
-    tries INTEGER DEFAULT 0, shared TEXT,
+    tries INTEGER DEFAULT 0, shared TEXT, reason TEXT,
     PRIMARY KEY (tenant, sender)
 );
 CREATE TABLE IF NOT EXISTS links (
@@ -32,9 +32,18 @@ CREATE TABLE IF NOT EXISTS outbound (
     event INTEGER PRIMARY KEY, tenant TEXT, sender TEXT, body TEXT,
     state TEXT, attempts INTEGER DEFAULT 0, due INTEGER DEFAULT 0, provider TEXT
 );
+CREATE TABLE IF NOT EXISTS team_accounts (
+    tenant TEXT NOT NULL, username TEXT NOT NULL, role TEXT NOT NULL, token TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (tenant, username), UNIQUE (tenant, token)
+);
+CREATE TABLE IF NOT EXISTS case_assignments (
+    tenant TEXT NOT NULL, sender TEXT NOT NULL, advisor TEXT NOT NULL,
+    PRIMARY KEY (tenant, sender)
+);
 CREATE TABLE IF NOT EXISTS settings (tenant TEXT PRIMARY KEY, paused INTEGER);
 CREATE TABLE IF NOT EXISTS audit (
-    seq INTEGER PRIMARY KEY, tenant TEXT, at INTEGER, action TEXT, bag TEXT
+    seq INTEGER PRIMARY KEY, tenant TEXT, at INTEGER, action TEXT, bag TEXT, actor TEXT
 );
 """
 
@@ -59,6 +68,10 @@ class Store:
             db.execute("INSERT OR IGNORE INTO database_mode VALUES(1,?)", (mode,))
             if db.execute("SELECT mode FROM database_mode WHERE id=1").fetchone()[0] != mode:
                 raise ValueError("La base pertenece a otro modo de operación")
+            for table, column in (("bags", "confirmation_source"), ("chats", "reason"), ("audit", "actor")):
+                columns = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+                if column not in columns:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
     @contextmanager
     def transaction(self):
@@ -82,7 +95,7 @@ class Store:
             ("LIVE-302", "camila torres", "1 jean", 85000, None, None),
         ]
         with self.transaction() as db:
-            db.executemany("INSERT OR IGNORE INTO bags VALUES (?,?,?,?,?,?,?,?,NULL)", [
+            db.executemany("INSERT OR IGNORE INTO bags(tenant,id,name,item,cop,owner,code,code_expires) VALUES (?,?,?,?,?,?,?,?)", [
                 (tenant, bag, name, item, cop, owner,
                  self.code_digest(tenant, code) if code else None, now() + 86400)
                 for bag, name, item, cop, owner, code in rows
@@ -91,9 +104,9 @@ class Store:
     def code_digest(self, tenant, code):
         return digest(self.secret, f"code:{tenant}:{code.upper()}")
 
-    def record(self, db, tenant, action, bag=None):
-        db.execute("INSERT INTO audit(tenant,at,action,bag) VALUES(?,?,?,?)",
-                   (tenant, now(), action, bag))
+    def record(self, db, tenant, action, bag=None, actor=None):
+        db.execute("INSERT INTO audit(tenant,at,action,bag,actor) VALUES(?,?,?,?,?)",
+                   (tenant, now(), action, bag, actor))
 
     def link(self, db, tenant, bag, sender):
         token = secrets.token_urlsafe(32)
@@ -108,10 +121,11 @@ class Store:
             WHERE links.tenant=? AND digest=? AND revoked=0 AND expires>?
         """, (tenant, digest(self.secret, token), now())).fetchone()
 
-    def confirm(self, db, tenant, bag, sender):
+    def confirm(self, db, tenant, bag, sender, source):
         changed = db.execute("""
-            UPDATE bags SET confirmed=? WHERE tenant=? AND id=? AND owner=? AND confirmed IS NULL
-        """, (now(), tenant, bag, sender)).rowcount
+            UPDATE bags SET confirmed=?,confirmation_source=?
+            WHERE tenant=? AND id=? AND owner=? AND confirmed IS NULL
+        """, (now(), source, tenant, bag, sender)).rowcount
         if changed:
             self.record(db, tenant, "confirmada", bag)
         return bool(changed)

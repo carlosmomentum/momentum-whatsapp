@@ -1,5 +1,6 @@
 import concurrent.futures
 import json
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -10,6 +11,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from momentum import team
 from momentum.intents import OpenAIIntents
 from momentum.server import create_server, set_pause, snapshot
 from momentum.store import Store
@@ -55,9 +57,11 @@ class BlockOne(unittest.TestCase):
         self.thread.join()
         self.server.server_close()
 
-    def request(self, path, data=None, signed=None):
+    def request(self, path, data=None, signed=None, token=None):
         raw = None if data is None else json.dumps(data).encode()
         headers = {"Content-Type": "application/json"}
+        if token is not None:
+            headers["Authorization"] = "Bearer " + token
         if signed is not None:
             headers["X-Hub-Signature-256"] = signature(signed, raw)
         try:
@@ -103,7 +107,11 @@ class BlockOne(unittest.TestCase):
         token = self.token(self.message(KNOWN, "Sí, por favor"))
         self.assertEqual("LIVE-101", self.bag(token)[1]["bolsa"])
         self.assertIn("confirmada", self.message(KNOWN, "Sí, confirmo mi pedido"))
+        first = self.team()["bolsas"][0]
+        self.assertEqual("chat", first["origen_confirmacion"])
+        self.assertGreater(first["confirmada_en"], 0)
         self.assertFalse(self.bag(token, "confirmar")[1]["actualizada"])
+        self.assertEqual(first, self.team()["bolsas"][0])
         self.assertEqual(1, [event["action"] for event in self.team()["auditoria"]].count("confirmada"))
 
     def test_first_purchase_and_parallel_confirmation(self):
@@ -115,6 +123,25 @@ class BlockOne(unittest.TestCase):
             results = list(workers.map(lambda _: self.bag(token, "confirmar"), range(5)))
         self.assertEqual(1, sum(bag["actualizada"] for _, bag in results))
         self.assertTrue(all(bag["confirmada"] for _, bag in results))
+        self.assertEqual("enlace", self.team()["bolsas"][1]["origen_confirmacion"])
+
+    def test_existing_confirmation_keeps_timestamp_when_upgrading_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "anterior.sqlite"
+            with sqlite3.connect(path) as original:
+                original.execute("""
+                    CREATE TABLE bags (tenant TEXT, id TEXT, name TEXT, item TEXT, cop INTEGER,
+                        owner TEXT, code TEXT, code_expires INTEGER, confirmed INTEGER,
+                        PRIMARY KEY(tenant,id))
+                """)
+                original.execute("INSERT INTO bags(tenant,id,confirmed) VALUES(?,?,?)",
+                                 (TENANT, "LIVE-OLD", 1713376000))
+
+            upgraded = Store(path, "prueba", "http://localhost")
+            with upgraded.transaction() as db:
+                row = snapshot(db, TENANT)["bolsas"][0]
+            self.assertEqual(1713376000, row["confirmada_en"])
+            self.assertIsNone(row["origen_confirmacion"])
 
     def test_name_and_wrong_number_never_authorize(self):
         replies = [self.message(phone, f"Soy {name} y busco mi pedido")
@@ -259,6 +286,55 @@ class BlockOne(unittest.TestCase):
             self.assertFalse(json.loads(request.data)["store"])
             opener.open.side_effect = TimeoutError
             self.assertIsNone(classifier.classify("Me apartaron una prenda"))
+
+    def test_demo_case_claim_is_exclusive_and_requires_a_handoff(self):
+        path = "/demo/asignar"
+        self.assertEqual(409, self.request(path, {"cliente": "habitual", "asesor": "uno"})[0])
+        self.message("15550100003", "Quiero hablar con un asesor")
+        self.assertEqual([{"cliente": "duplicado", "asesor": None}], self.team()["casos"])
+        self.assertEqual(400, self.request(path, {"cliente": "duplicado", "asesor": "otro"})[0])
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(lambda advisor: self.request(path, {
+                "cliente": "duplicado", "asesor": advisor,
+            }), ("uno", "dos")))
+        self.assertEqual([200, 409], sorted(status for status, _ in results))
+        winner = next(body["asesor"] for status, body in results if status == 200)
+        self.assertEqual([{"cliente": "duplicado", "asesor": winner}], self.team()["casos"])
+        self.assertEqual(1, sum(event["action"] == "caso_asignado" for event in self.team()["auditoria"]))
+        self.cfg.demo = False
+        self.assertEqual(404, self.request(path, {"cliente": "duplicado", "asesor": "uno"})[0])
+
+    def test_team_roles_transfer_revocation_and_after_sales_handoff(self):
+        sender = "15550100003"
+        self.assertIn("equipo", self.message(sender, "¿Dónde está mi pedido?"))
+        self.assertIsNone(self.message(sender, "Necesito ayuda con la devolución"))
+        with self.store.transaction() as db:
+            first = team.create_account(db, TENANT, "asesor-uno", "asesor")
+            second = team.create_account(db, TENANT, "asesor-dos", "asesor")
+            supervisor = team.create_account(db, TENANT, "supervisor-uno", "supervisor")
+            other = team.create_account(db, "otra-empresa", "supervisor-uno", "supervisor")
+
+        self.assertEqual(404, self.request("/equipo/casos", token=first)[0])
+        self.cfg.demo = False
+        self.cfg.team_test = True
+        for token in (None, other):
+            self.assertEqual(401, self.request("/equipo/casos", token=token)[0])
+        self.assertEqual("posventa", self.request("/equipo/casos", token=first)[1]["casos"][0]["motivo"])
+        self.assertEqual(200, self.request("/equipo/tomar", {"remitente": sender}, token=first)[0])
+        self.assertEqual([], self.request("/equipo/casos", token=second)[1]["casos"])
+
+        transfer = {"remitente": sender, "desde": "asesor-uno", "hacia": "asesor-dos"}
+        self.assertEqual(403, self.request("/equipo/transferir", transfer, token=first)[0])
+        self.assertEqual(200, self.request("/equipo/transferir", transfer, token=supervisor)[0])
+        self.assertEqual(409, self.request("/equipo/transferir", transfer, token=supervisor)[0])
+        self.assertEqual([], self.request("/equipo/casos", token=first)[1]["casos"])
+        with self.store.transaction() as db:
+            self.assertTrue(team.revoke_account(db, TENANT, "asesor-dos"))
+            log = db.execute("SELECT action, actor FROM audit WHERE actor IS NOT NULL ORDER BY seq").fetchall()
+            self.assertEqual([("caso_asignado", "asesor-uno"), ("caso_transferido", "supervisor-uno")],
+                             [tuple(row) for row in log])
+        self.assertEqual(401, self.request("/equipo/casos", token=second)[0])
+        self.assertIsNone(self.request("/equipo/casos", token=first)[1]["casos"][0]["asesor"])
 
     def team(self):
         return self.request("/demo/equipo")[1]

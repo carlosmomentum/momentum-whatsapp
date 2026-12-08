@@ -9,6 +9,10 @@ ORDER = re.compile(
     r"(?:un |una |el |la )?(?:pedido|compra|bolsa)|compre(?: algo)? en el live|"
     r"(?:pedido|compra|bolsa) (?:del|en el) live)\b"
 )
+POST_SALE = re.compile(
+    r"\b(?:rastreo|guia|devolucion|devolver|reclamo|no (?:me )?llego|"
+    r"donde (?:esta|va) mi (?:pedido|envio)|cambiar (?:la |mi )?talla)\b"
+)
 SALE = re.compile(r"\b(?:precio|precios|catalogo|venden|cuanto cuesta|quiero comprar|disponible)\b")
 NAME = re.compile(r"\b(?:soy|me llamo|mi nombre es|a nombre de) ([a-z ]{2,60}?)(?= y\b|[,.!?]|$)")
 CODE = re.compile(r"\bmom-[a-z0-9]{4}-[a-z0-9]{8}\b")
@@ -33,7 +37,7 @@ def respond(store, db, tenant, sender, body, hint=None):
         store.record(db, tenant, "mensaje_en_atencion_humana")
         return None
     if db.execute("SELECT 1 FROM settings WHERE tenant=? AND paused=1", (tenant,)).fetchone():
-        db.execute("UPDATE chats SET stage='team',candidate=NULL,shared=NULL WHERE tenant=? AND sender=?",
+        db.execute("UPDATE chats SET stage='team',candidate=NULL,shared=NULL,reason='derivada_por_pausa' WHERE tenant=? AND sender=?",
                    (tenant, sender))
         store.record(db, tenant, "derivada_por_pausa")
         return None
@@ -43,7 +47,9 @@ def respond(store, db, tenant, sender, body, hint=None):
                    (value, candidate, shared, tenant, sender))
 
     def team(reason):
-        stage("team")
+        db.execute("""
+            UPDATE chats SET stage='team',candidate=NULL,shared=NULL,reason=? WHERE tenant=? AND sender=?
+        """, (reason, tenant, sender))
         store.record(db, tenant, reason)
         return HANDOFF
 
@@ -55,6 +61,8 @@ def respond(store, db, tenant, sender, body, hint=None):
 
     normalized = normalize(body)
     msg = " ".join(re.sub(r"[¿?¡!.,]", " ", normalized).split())
+    if POST_SALE.search(msg):
+        return team("posventa")
     if re.search(r"\b(?:asesor[ae]?|persona|no tengo (?:el )?codigo|no me dieron (?:el )?codigo)\b", msg):
         return team("asesor_solicitado")
     if CONFIRM.fullmatch(msg) and chat["shared"]:
@@ -63,8 +71,7 @@ def respond(store, db, tenant, sender, body, hint=None):
         bags.confirm(sender, chat["shared"])
         return "Listo, tu bolsa quedó confirmada."
     if SALE.search(msg) and not ORDER.search(msg):
-        stage("team")
-        store.record(db, tenant, "consulta_venta")
+        team("consulta_venta")
         return "¡Hola! El equipo de Momentum te puede ayudar con prendas, tallas y precios."
     owned = bags.owned(sender)
     explicit_name = NAME.search(normalized)

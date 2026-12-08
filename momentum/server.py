@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from . import team
 from .store import Store
 from .transport import enqueue, events, process_one, recover_outbound, send_one, signature
 
@@ -19,10 +20,27 @@ DEMO_SENDERS = {
 }
 
 
+DEMO_ADVISORS = {"uno": "Asesor 1", "dos": "Asesor 2"}
+
+
+def demo_cases(db, tenant):
+    active = {row["sender"]: row["advisor"] for row in db.execute("""
+        SELECT chats.sender, case_assignments.advisor FROM chats
+        LEFT JOIN case_assignments USING (tenant, sender)
+        WHERE chats.tenant=? AND chats.stage='team'
+    """, (tenant,))}
+    return [{"cliente": key, "asesor": DEMO_ADVISORS.get(active[sender])}
+            for key, sender in DEMO_SENDERS.items() if sender in active]
+
+
 def snapshot(db, tenant):
     return {
         "bolsas": [dict(row) for row in db.execute(
-            "SELECT id,confirmed IS NOT NULL AS confirmada FROM bags WHERE tenant=? ORDER BY id", (tenant,))],
+            """
+            SELECT id,confirmed IS NOT NULL AS confirmada,confirmed AS confirmada_en,
+                   confirmation_source AS origen_confirmacion
+            FROM bags WHERE tenant=? ORDER BY id
+            """, (tenant,))],
         "casos_en_atencion": db.execute(
             "SELECT COUNT(*) FROM chats WHERE tenant=? AND stage='team'", (tenant,)).fetchone()[0],
         "pausado": bool(db.execute(
@@ -34,6 +52,9 @@ def snapshot(db, tenant):
 
 def create_server(cfg, store):
     tenant = cfg.tenant
+
+    def staff_enabled():
+        return cfg.sim and not cfg.demo and getattr(cfg, "team_test", False)
 
     class Handler(BaseHTTPRequestHandler):
         def setup(self):
@@ -80,6 +101,12 @@ def create_server(cfg, store):
                 return self.asset("confirmar.js", "text/javascript")
             if url.path == "/style.css":
                 return self.asset("style.css", "text/css")
+            if staff_enabled() and url.path == "/equipo":
+                return self.asset("equipo.html", "text/html")
+            if staff_enabled() and url.path == "/equipo.js":
+                return self.asset("equipo.js", "text/javascript")
+            if url.path == "/equipo/casos":
+                return self.staff(url.path)
             if cfg.demo and url.path == "/":
                 return self.asset("demo.html", "text/html")
             if cfg.demo and url.path == "/demo.js":
@@ -87,6 +114,7 @@ def create_server(cfg, store):
             if cfg.demo and url.path == "/demo/equipo":
                 with store.transaction() as db:
                     result = snapshot(db, tenant)
+                    result["casos"] = demo_cases(db, tenant)
                 return self.reply(200, result)
             return self.reply(404, {"error": "ruta_no_disponible"})
 
@@ -112,8 +140,22 @@ def create_server(cfg, store):
                 payload = json.loads(raw)
                 if url.path in {"/bolsa/ver", "/bolsa/confirmar"}:
                     return self.bag(url.path, payload["acceso"])
+                if url.path in {"/equipo/tomar", "/equipo/transferir"}:
+                    return self.staff(url.path, payload)
                 if cfg.demo and url.path == "/demo/mensaje":
                     return self.demo_message(payload)
+                if cfg.demo and url.path == "/demo/asignar":
+                    sender = DEMO_SENDERS[payload["cliente"]]
+                    advisor = payload["asesor"]
+                    if advisor not in DEMO_ADVISORS:
+                        raise ValueError
+                    with store.transaction() as db:
+                        changed = team.claim_case(db, tenant, sender, advisor)
+                        if changed:
+                            store.record(db, tenant, "caso_asignado")
+                    if not changed:
+                        return self.reply(409, {"error": "caso_no_disponible"})
+                    return self.reply(200, {"asesor": DEMO_ADVISORS[advisor]})
                 if cfg.demo and url.path == "/demo/pausa":
                     value = payload["pausado"]
                     if type(value) is not bool:
@@ -123,6 +165,38 @@ def create_server(cfg, store):
             except (ValueError, TypeError, AttributeError, KeyError, TimeoutError):
                 return self.reply(400, {"error": "solicitud_invalida"})
             return self.reply(404, {"error": "ruta_no_disponible"})
+
+        def staff(self, path, payload=None):
+            if not staff_enabled():
+                return self.reply(404, {"error": "ruta_no_disponible"})
+            with store.transaction() as db:
+                identity = team.authenticate(db, tenant, self.headers.get("Authorization", ""))
+                if identity is None:
+                    return self.reply(401, {"error": "credencial_invalida"})
+                actor = identity["username"]
+                if path == "/equipo/casos":
+                    return self.reply(200, {"usuario": actor, "rol": identity["role"], "casos": team.list_cases(db, tenant, identity)})
+                sender = payload["remitente"]
+                if not isinstance(sender, str) or not re.fullmatch(r"[1-9][0-9]{6,14}", sender):
+                    raise ValueError
+                if path == "/equipo/transferir":
+                    if identity["role"] != "supervisor":
+                        return self.reply(403, {"error": "permiso_insuficiente"})
+                    current, target = payload["desde"], payload["hacia"]
+                    if not all(isinstance(name, str) and team.USERNAME.fullmatch(name)
+                               for name in (current, target)):
+                        raise ValueError
+                    changed = team.transfer_case(db, tenant, sender, current, target)
+                    action = "caso_transferido"
+                else:
+                    target = actor
+                    changed = team.claim_case(db, tenant, sender, actor)
+                    action = "caso_asignado"
+                if changed:
+                    store.record(db, tenant, action, actor=actor)
+            if not changed:
+                return self.reply(409, {"error": "caso_no_disponible"})
+            return self.reply(200, {"asesor": target})
 
         def bag(self, path, token):
             if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
@@ -135,7 +209,7 @@ def create_server(cfg, store):
                     result = {"bolsa": bag["id"], "prendas": bag["item"], "cop": bag["cop"],
                               "confirmada": bag["confirmed"] is not None}
                     if path.endswith("/confirmar"):
-                        result["actualizada"] = store.confirm(db, tenant, bag["id"], bag["owner"])
+                        result["actualizada"] = store.confirm(db, tenant, bag["id"], bag["owner"], "enlace")
                         result["confirmada"] = True
             if result is None:
                 return self.reply(404, {"error": "enlace_no_disponible"})

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bandeja de atención · Momentum Pruebas</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/equipo.js"></script>
+</head>
+<body>
+  <main>
+    <header><h1>Bandeja de atención</h1><p>Momentum Pruebas</p></header>
+    <section>
+      <form id="acceso">
+        <label for="credencial">Credencial de equipo</label>
+        <input type="password" id="credencial" required autocomplete="off" maxlength="43" minlength="43">
+        <button type="submit">Entrar</button>
+      </form>
+      <div id="bandeja" hidden>
+        <p id="usuario"></p>
+        <button id="actualizar" type="button">Actualizar casos</button>
+        <button id="salir" type="button">Cerrar sesión</button>
+        <h2>Casos derivados</h2>
+        <ul id="casos"></ul>
+      </div>
+      <p id="estado" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>

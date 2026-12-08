@@ -56,6 +56,53 @@ function showList(target, values) {
   }));
 }
 
+const confirmationDate = new Intl.DateTimeFormat("es-CO", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "America/Bogota"
+});
+
+function bagSummary(bag) {
+  if (!bag.confirmada) return bag.id + " · Pendiente";
+  const source = {chat: "chat", enlace: "enlace"}[bag.origen_confirmacion] || "origen sin registrar";
+  const date = confirmationDate.format(new Date(bag.confirmada_en * 1000));
+  return bag.id + " · Confirmada · " + source + " · " + date;
+}
+
+function showCases(cases) {
+  const list = $("#casos");
+  const snapshot = JSON.stringify(cases);
+  if (list.dataset.snapshot === snapshot) return;
+  list.dataset.snapshot = snapshot;
+  list.replaceChildren();
+  if (!cases.length) {
+    const item = document.createElement("li");
+    item.textContent = "No hay casos derivados.";
+    list.append(item);
+  }
+  for (const item of cases) {
+    const row = document.createElement("li");
+    const label = [...scenario.options].find(option => option.value === item.cliente);
+    row.textContent = label.textContent + " · " + (item.asesor || "Sin asignar");
+    if (!item.asesor) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Tomar caso";
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const result = await request("/demo/asignar", {cliente: item.cliente, asesor: $("#asesor").value});
+          $("#estado-casos").textContent = "Caso asignado a " + result.asesor + ".";
+        } catch {
+          $("#estado-casos").textContent = "No se pudo tomar el caso. Revisá si ya tiene responsable.";
+        }
+        await team();
+        button.disabled = false;
+      });
+      row.append(" ", button);
+    }
+    list.append(row);
+  }
+}
+
 async function team() {
   try {
     const result = await request("/demo/equipo");
@@ -63,7 +110,8 @@ async function team() {
     $("#estado").textContent = (paused ? "Automatización pausada" : "Automatización activa") +
       " · Casos con el equipo: " + result.casos_en_atencion;
     $("#pausa").textContent = paused ? "Reanudar automatización" : "Pausar automatización";
-    showList("#bolsas", result.bolsas.map(bag => bag.id + " · " + (bag.confirmada ? "Confirmada" : "Pendiente")));
+    showCases(result.casos);
+    showList("#bolsas", result.bolsas.map(bagSummary));
     showList("#auditoria", result.auditoria.map(event => event.action.replaceAll("_", " ") + (event.bag ? " · " + event.bag : "")));
   } catch {
     $("#estado").textContent = "No pudimos consultar el estado del equipo.";
