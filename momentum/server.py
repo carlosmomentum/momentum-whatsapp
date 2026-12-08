@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import team
+from . import meta_trial, team
 from .store import Store
 from .transport import enqueue, events, process_one, recover_outbound, send_one, signature
 
@@ -140,6 +140,8 @@ def create_server(cfg, store):
                 payload = json.loads(raw)
                 if url.path in {"/bolsa/ver", "/bolsa/confirmar"}:
                     return self.bag(url.path, payload["acceso"])
+                if url.path == "/prueba/control":
+                    return self.trial(payload)
                 if url.path in {"/equipo/tomar", "/equipo/transferir"}:
                     return self.staff(url.path, payload)
                 if cfg.demo and url.path == "/demo/mensaje":
@@ -165,6 +167,25 @@ def create_server(cfg, store):
             except (ValueError, TypeError, AttributeError, KeyError, TimeoutError):
                 return self.reply(400, {"error": "solicitud_invalida"})
             return self.reply(404, {"error": "ruta_no_disponible"})
+
+        def trial(self, payload):
+            status = meta_trial.authorize_trial(cfg, self.headers.get("Authorization", ""))
+            if status != 200:
+                return self.reply(status, {"error": "control_no_disponible"})
+            action = payload["accion"]
+            if action == "estado":
+                with store.transaction() as db:
+                    result = snapshot(db, tenant)
+                return self.reply(200, result)
+            if action in {"pausar", "reanudar"}:
+                set_pause(store, tenant, action == "pausar")
+                return self.reply(200, {"pausada": action == "pausar"})
+            if action == "preparar":
+                result = meta_trial.first_purchase(store, tenant, next(iter(cfg.recipients)))
+                if result is None:
+                    return self.reply(409, {"error": "hay_una_bolsa_o_un_evento_pendiente"})
+                return self.reply(200, result)
+            raise ValueError
 
         def staff(self, path, payload=None):
             if not staff_enabled():

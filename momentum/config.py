@@ -67,4 +67,7 @@ class Config:
                 or base.scheme != "https" or not base.hostname or base.username
                 or base.path not in {"", "/"} or base.query or base.fragment):
             raise ValueError("Configuración incompleta del número de prueba")
+        self.trial_until = int(get("MOM_META_TRIAL_UNTIL") or 0)
+        if self.trial_until and len(self.recipients) != 1:
+            raise ValueError("La prueba controlada requiere un solo destinatario")
         self.sender = MetaTestSender(version, self.number, token, self.recipients)
