@@ -35,7 +35,7 @@ class OpenAIIntents:
                           headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.key})
         started = monotonic()
         try:
-            with self.opener.open(request, timeout=12) as response:
+            with self.opener.open(request, timeout=4) as response:
                 result = json.load(response)
             if result.get("status") != "completed":
                 logger.warning("OpenAI devolvió una respuesta incompleta")
@@ -48,7 +48,19 @@ class OpenAIIntents:
             if labels != ["OTRA"]:
                 logger.warning("OpenAI devolvió una clasificación inesperada")
         except HTTPError as error:
-            logger.warning("OpenAI rechazó la solicitud con HTTP %s", error.code)
+            code = None
+            if error.code == 429:
+                try:
+                    with error:
+                        code = json.loads(error.read(8192))["error"]["code"]
+                except (OSError, ValueError, TypeError, KeyError):
+                    pass
+            if code == "insufficient_quota":
+                logger.warning("OpenAI rechazó la solicitud por cuota insuficiente")
+            elif code == "rate_limit_exceeded":
+                logger.warning("OpenAI rechazó la solicitud por límite de frecuencia")
+            else:
+                logger.warning("OpenAI rechazó la solicitud con HTTP %s", error.code)
         except (URLError, OSError) as error:
             cause = error.reason if isinstance(error, URLError) else error
             logger.warning("Conexión con OpenAI falló (%s) después de %.1f s",
