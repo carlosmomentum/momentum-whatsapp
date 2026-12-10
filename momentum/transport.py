@@ -418,7 +418,7 @@ class MetaTestSender:
             return "uncertain", None
 
 
-def send_one(store, tenant, sender, social_senders=None, *, whatsapp_staff_until=0, whatsapp_panel_test=False):
+def send_one(store, tenant, sender, social_senders=None, *, whatsapp_staff_until=0, whatsapp_panel_test=False, composer=None):
     with store.transaction() as db:
         job = db.execute("""
             SELECT outbound.*,COALESCE(settings.paused,0) AS paused, event.kind, event.due AS queued_at
@@ -475,6 +475,10 @@ def send_one(store, tenant, sender, social_senders=None, *, whatsapp_staff_until
                 quote = history.excerpt(original["body"], min(200, 996 - len(delivery_body)))
                 delivery_body = f"“{quote}”\n\n{delivery_body}"
         db.execute("UPDATE outbound SET state='sending',attempts=attempts+1 WHERE event=?", (job["event"],))
+    if (composer and not platform and job["kind"] in {"message", "audio", "image", "panel_resume"}
+            and not job["video_id"] and not job["attempts"]
+            and (not controlled_whatsapp or now() < deadline)):
+        delivery_body = composer.compose(delivery_body)
     if controlled_whatsapp and now() >= deadline:
         state, provider = "blocked", None
     elif manual_whatsapp:
@@ -492,8 +496,8 @@ def send_one(store, tenant, sender, social_senders=None, *, whatsapp_staff_until
     with store.transaction() as db:
         attempt = job["attempts"] + 1
         if state == "retry" and attempt < 3:
-            db.execute("UPDATE outbound SET state='pending',due=? WHERE event=?",
-                       (now() + 15 * 2 ** attempt, job["event"]))
+            db.execute("UPDATE outbound SET state='pending',due=?,body=? WHERE event=?",
+                       (now() + 15 * 2 ** attempt, delivery_body if composer and not platform else job["body"], job["event"]))
         else:
             state = "failed" if state == "retry" else state
             db.execute("UPDATE outbound SET state=?,provider=?,body='',video_id=NULL,attachment=NULL WHERE event=?",
@@ -510,7 +514,7 @@ def send_one(store, tenant, sender, social_senders=None, *, whatsapp_staff_until
             if state == "sent" and job["kind"] == "social_cart_reminder":
                 history.append(db, tenant, job["sender"], "asistente", job["body"])
             if state == "sent" and whatsapp_staff_until > now() and job["kind"] in {"message", "audio", "image", "panel_resume"}:
-                history.append(db, tenant, job["sender"], "asistente", job["body"], provider_id=provider)
+                history.append(db, tenant, job["sender"], "asistente", delivery_body, provider_id=provider)
         store.record(db, tenant, "meta_" + state)
         if state in {"failed", "uncertain", "blocked"} and job["kind"] != "social_cart_reminder":
             db.execute("""

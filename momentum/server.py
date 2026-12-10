@@ -805,7 +805,8 @@ def run(cfg, store):
                 outbound = (cfg.sender or cfg.social_senders) and send_one(
                     store, cfg.tenant, cfg.sender, cfg.social_senders,
                     whatsapp_staff_until=getattr(cfg, "trial_until", 0) if cfg.team_test and not cfg.sim else 0,
-                    whatsapp_panel_test=not cfg.sim and (getattr(cfg, "panel_pilot", False) or effi_feed is not None))
+                    whatsapp_panel_test=not cfg.sim and (getattr(cfg, "panel_pilot", False) or effi_feed is not None),
+                    composer=cfg.classifier if team_active and not cfg.sim else None)
                 if outbound:
                     logging.warning("Prueba de mensajería: procesamiento %.2f s, envío a Meta %.2f s",
                                     processed - started, monotonic() - processed)

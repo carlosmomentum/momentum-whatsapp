@@ -22,6 +22,55 @@ class OpenAIIntents:
         self.key = key
         self.opener = opener
 
+    def compose(self, draft):
+        # Los datos estructurados y enlaces de pedidos permanecen fuera del modelo.
+        lines = draft.splitlines(keepends=True)
+        for index, line in enumerate(lines):
+            if re.search(r"[0-9]|https?://|www\.|@|código|documento", line, re.IGNORECASE):
+                break
+        else:
+            index = len(lines)
+        lead = "".join(lines[:index]).strip()
+        tail = "".join(lines[index:])
+        if not lead or len(lead) > 650:
+            return draft
+        payload = {
+            "model": self.model, "store": False, "max_output_tokens": 220,
+            "instructions": (
+                "Eres quien redacta las respuestas de WhatsApp de Momentum, una tienda colombiana. "
+                "Redacta el borrador en español de Colombia, con voseo y tono cercano. "
+                "Usa una o dos frases cortas. Conserva el significado y la pregunta o el paso solicitado. "
+                "Menciona únicamente hechos presentes en el borrador. No añadas ofertas, nombres, "
+                "promesas, códigos, enlaces, emojis ni pasos nuevos. Si dice que la prenda está agotada, "
+                "dilo con claridad y termina ahí. Devuelve solo el mensaje."
+            ),
+            "input": lead,
+        }
+        request = Request("https://api.openai.com/v1/responses",
+                          data=json.dumps(payload).encode(),
+                          headers={"Content-Type": "application/json", "Authorization": "Bearer " + self.key})
+        try:
+            with self.opener.open(request, timeout=3) as response:
+                result = json.load(response)
+            messages = [part["text"].strip() for item in result.get("output", [])
+                        if item.get("type") == "message" for part in item["content"]
+                        if part.get("type") == "output_text"]
+            if result.get("status") != "completed" or len(messages) != 1:
+                return draft
+            reply = messages[0]
+            if not reply or len(reply) > 300 or re.search(r"[0-9]|https?://|www\.|@|[\r\n]", reply):
+                return draft
+            if "no la tenemos disponible" in lead.lower() and not (
+                re.search(r"\bagotada\b|\bno\b[^.!?]*\bdisponible\b", reply.lower())
+                and not re.search(r"apartar|reservar|[?¿]", reply.lower())
+            ):
+                return draft
+            logger.info("OpenAI redactó una respuesta automática de WhatsApp")
+            return reply + ("\n" + tail if tail else "")
+        except (URLError, OSError, ValueError, TypeError, KeyError, AttributeError):
+            logger.warning("OpenAI no pudo redactar la respuesta de WhatsApp")
+            return draft
+
     def classify(self, text):
         payload = {
             "model": self.model,
