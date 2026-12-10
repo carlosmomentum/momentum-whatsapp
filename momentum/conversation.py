@@ -4,6 +4,7 @@ import unicodedata
 from . import outreach, sales
 from .bags import TestBags
 from .media import GarmentReference
+from .intents import ClarifyingQuestion
 from .fit_tables import FIT_QUESTION, fit_reply
 from .catalog import (CATALOG_UPDATES, EFFI_STOCK_TTL, MEASUREMENT, SIZE_QUESTION, STALE_MESSAGE, catalog_ready,
                       catalog_reply, inventory_fresh, parse_filters, reservation_reply, search,
@@ -326,4 +327,6 @@ def respond(store, db, tenant, sender, body, hint=None, panel_result=None, *, me
         return "¿Buscás una bolsa de una compra que ya hiciste en el LIVE?"
     if hint == "VENTA" and chat["stage"] == "idle":
         return "¿Querés consultar por prendas, tallas o precios?"
+    if isinstance(hint, ClarifyingQuestion) and chat["stage"] == "idle":
+        return hint.text
     return "¡Hola! Soy el asistente de Momentum. ¿En qué te puedo ayudar?"
