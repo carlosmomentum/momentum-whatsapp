@@ -3,28 +3,296 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bandeja de atención · Momentum Pruebas</title>
-  <link rel="stylesheet" href="/style.css">
+  <title>Momentum CRM</title>
+  <link rel="stylesheet" href="/equipo.css">
+  <script defer src="/adjuntos.js"></script>
   <script defer src="/equipo.js"></script>
 </head>
 <body>
-  <main>
-    <header><h1>Bandeja de atención</h1><p>Momentum Pruebas</p></header>
-    <section>
-      <form id="acceso">
-        <label for="credencial">Credencial de equipo</label>
-        <input type="password" id="credencial" required autocomplete="off" maxlength="43" minlength="43">
-        <button type="submit">Entrar</button>
-      </form>
-      <div id="bandeja" hidden>
-        <p id="usuario"></p>
-        <button id="actualizar" type="button">Actualizar casos</button>
-        <button id="salir" type="button">Cerrar sesión</button>
-        <h2>Casos derivados</h2>
+  <p id="restaurando-sesion" class="login" role="status">Cargando Momentum…</p>
+  <form id="acceso" class="login" hidden>
+    <div class="wordmark"><img class="brand-wordmark" src="/momentum-logo.png" width="628" height="222" alt="Momentum"><img class="brand-mark" src="/momentum-logo.png" width="628" height="222" alt=""></div>
+    <h1>Entrar al CRM</h1>
+    <label for="credencial">Credencial de equipo</label>
+    <input type="password" id="credencial" required autocomplete="off" maxlength="43" minlength="43">
+    <button type="submit" class="primary">Entrar</button>
+    <p id="error-acceso" role="status"></p>
+  </form>
+  <div id="bandeja" class="workspace" hidden>
+    <aside class="sidebar">
+      <div class="wordmark"><img class="brand-wordmark" src="/momentum-logo.png" width="628" height="222" alt="Momentum"><img class="brand-mark" src="/momentum-logo.png" width="628" height="222" alt=""></div>
+      <p class="instance">CRM de prueba</p>
+      <nav aria-label="Secciones del CRM">
+        <button type="button" data-nav="resumen" aria-current="page"><span aria-hidden="true">▦</span> Resumen</button>
+        <button type="button" data-nav="conversaciones"><span aria-hidden="true">▤</span> Conversaciones</button>
+        <button type="button" data-nav="clientes"><span aria-hidden="true">◉</span> Clientes</button>
+        <button type="button" data-nav="pedidos"><span aria-hidden="true">▣</span> Pedidos</button>
+        <button type="button" data-nav="casos"><span aria-hidden="true">◇</span> Casos del equipo</button>
+        <button type="button" data-nav="comentarios" hidden><span aria-hidden="true">▧</span> Comentarios</button>
+        <button type="button" data-nav="campanas" hidden><span aria-hidden="true">↗</span> Campañas</button>
+        <button type="button" data-nav="reportes" hidden><span aria-hidden="true">▥</span> Reportes</button>
+      </nav>
+      <div class="account"><strong id="usuario"></strong><button id="salir" type="button">Cerrar sesión</button></div>
+    </aside>
+    <main>
+      <header class="topbar">
+        <span id="seccion-actual">Resumen</span>
+        <div class="actions">
+          <button id="pausa-asistente" type="button" hidden>Pausar asistente</button>
+          <button id="actualizar" type="button" class="primary">Actualizar</button>
+        </div>
+      </header>
+      <p id="estado" class="app-status" role="status"></p>
+      <div class="content">
+        <div data-view="resumen">
+          <h1>Resumen del negocio</h1>
+          <div id="kpis" class="kpi-grid"></div>
+          <div class="overview">
+            <section class="card">
+              <header><h2>Seguimiento comercial</h2></header>
+              <div id="embudo" class="pipeline"></div>
+              <button type="button" data-go="clientes">Ver clientes</button>
+            </section>
+            <section class="card">
+              <header><h2>Actividad reciente</h2></header>
+              <ul id="actividad-crm" class="activity"></ul>
+              <button type="button" data-go="conversaciones">Ver conversaciones</button>
+            </section>
+          </div>
+        </div>
+        <div data-view="conversaciones" hidden>
+          <h1>Conversaciones abiertas</h1>
+          <div id="buzon-chats" class="chat-layout">
+            <section class="card chat-list">
+              <label class="search-label">Buscar conversación<input id="buscar-conversacion" type="search" placeholder="Nombre, teléfono o mensaje"></label>
+              <div class="inbox-folders" role="group" aria-label="Estado de las conversaciones">
+                <button type="button" data-folder="activos" aria-pressed="true">Activos</button>
+                <button type="button" data-folder="no-leidos" aria-pressed="false">No leídos</button>
+                <button type="button" data-folder="archivados" aria-pressed="false">Archivados</button>
+              </div>
+              <div class="chat-filters">
+                <label>Canal<select id="canal-chat"><option value="">Todos</option><option>WhatsApp</option><option>Instagram</option><option>Messenger</option><option>Chat web</option></select></label>
+                <label>Atención<select id="atencion-chat"><option value="">Todas</option><option value="bot">Asistente</option><option value="team">Equipo</option><option value="mine">Mis conversaciones</option><option value="waiting">Sin asignar</option></select></label>
+                <label>Etiqueta<select id="etiqueta-chat"><option value="">Todas</option></select></label>
+              </div>
+              <ul id="conversaciones-crm" class="activity" aria-label="Conversaciones abiertas"></ul>
+            </section>
+            <section class="card chat-panel" aria-label="Hilo de conversación">
+              <p id="chat-vacio">Elegí una conversación para abrir el hilo.</p>
+              <div id="chat-detalle" hidden>
+                <header class="chat-header">
+                  <button id="chat-volver" type="button">Volver a la lista</button>
+                  <div><h2 id="chat-nombre"></h2><p id="chat-responsable"></p></div>
+                  <button id="chat-ficha-cliente" type="button">Ficha del cliente</button>
+                  <button id="chat-control" type="button" hidden></button>
+                </header>
+                <div class="thread-tools">
+                  <details id="chat-opciones" hidden>
+                    <summary>Opciones del chat</summary>
+                    <div class="thread-actions">
+                      <button id="chat-fijar" type="button"></button>
+                      <button id="chat-archivar" type="button"></button>
+                      <button id="chat-no-leido" type="button">Marcar como no leído</button>
+                    </div>
+                  </details>
+                  <details id="buscador-hilo">
+                    <summary>Buscar en el chat</summary>
+                    <label class="visually-hidden" for="buscar-en-hilo">Buscar mensaje en este chat</label>
+                    <input id="buscar-en-hilo" type="search" placeholder="Palabra o frase">
+                    <p id="conteo-busqueda-hilo" class="chat-info" role="status"></p>
+                  </details>
+                  <button id="solo-destacados" class="thread-filter" type="button" aria-pressed="false">★ Destacados</button>
+                  <details id="notas-hilo" hidden>
+                    <summary>Notas internas</summary>
+                    <ol id="notas-hilo-lista" aria-label="Notas del equipo"></ol>
+                    <form id="notas-hilo-form">
+                      <label for="notas-hilo-texto">Escribí una nota interna</label>
+                      <textarea id="notas-hilo-texto" rows="2" maxlength="500" required></textarea>
+                      <button type="submit">Guardar nota</button>
+                    </form>
+                    <p id="notas-hilo-estado" class="chat-info" role="status"></p>
+                  </details>
+                </div>
+                <details id="chat-etiquetas">
+                  <summary>Etiquetas <span id="chat-etiquetas-resumen"></span></summary>
+                  <ul id="chat-etiquetas-lista" aria-label="Etiquetas de esta conversación"></ul>
+                  <form id="chat-etiqueta-form">
+                    <label><span class="visually-hidden">Nueva etiqueta</span><input id="chat-etiqueta-texto" placeholder="Nueva etiqueta" maxlength="40" required></label>
+                    <button type="submit">Añadir</button>
+                  </form>
+                </details>
+                <ol id="chat-mensajes" class="chat-messages" aria-label="Mensajes" tabindex="0"></ol>
+                <p id="chat-entrega" class="chat-info"></p>
+                <p id="ventana-whatsapp" class="chat-info" role="status" hidden></p>
+                <p id="chat-estado" class="chat-info" role="status"></p>
+                <form id="chat-respuesta" hidden>
+                  <div id="borrador-cita" class="quote-preview" hidden>
+                    <div><strong id="cita-autor"></strong><p id="cita-mensaje"></p></div>
+                    <button id="quitar-cita" type="button" aria-label="Quitar cita">×</button>
+                  </div>
+                  <label for="chat-texto">Tu respuesta</label>
+                  <textarea id="chat-texto" rows="2" maxlength="1000" placeholder="Escribí un mensaje"></textarea>
+                  <div id="borrador-adjunto" class="quote-preview" hidden>
+                    <div><strong id="adjunto-nombre"></strong><p id="adjunto-tamano"></p></div>
+                    <button id="quitar-adjunto" type="button" aria-label="Quitar adjunto">×</button>
+                  </div>
+                  <input id="archivo-chat" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,.mp4" hidden>
+                  <div class="composer-actions">
+                    <button id="adjuntar-chat" type="button">Adjuntar</button>
+                    <button id="abrir-emojis" type="button" aria-expanded="false" aria-controls="chat-emojis">😊 Emojis</button>
+                    <button id="abrir-rapidas" type="button" aria-keyshortcuts="/">Respuestas rápidas</button>
+                    <button id="chat-enviar" class="primary" type="submit">Enviar respuesta</button>
+                  </div>
+                  <div id="chat-emojis" class="emoji-picker" role="group" aria-label="Elegir emoji" hidden></div>
+                </form>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div data-view="clientes" hidden>
+          <h1>Clientes</h1>
+          <section class="card">
+            <label class="search-label">Buscar cliente<input id="buscar-cliente" type="search" placeholder="Nombre, etiqueta o teléfono"></label>
+            <div class="table-scroll"><table>
+              <thead><tr><th>Cliente</th><th>Canal</th><th>Etiqueta</th><th>Seguimiento</th><th></th></tr></thead>
+              <tbody id="clientes-crm"></tbody>
+            </table></div>
+            <p id="estado-clientes" role="status"></p>
+          </section>
+        </div>
+        <div data-view="pedidos" hidden>
+          <h1>Pedidos</h1>
+          <section class="card">
+            <div class="case-filters">
+              <label class="search-label">Buscar pedido<input id="buscar-pedido" type="search" placeholder="Pedido, cliente o producto"></label>
+              <label>Estado<select id="filtro-estado-pedido"><option value="">Todos</option></select></label>
+              <label>Origen<select id="filtro-origen-pedido"><option value="">Todos</option><option>LIVE</option><option>Chat</option></select></label>
+            </div>
+            <div class="table-scroll"><table>
+              <thead><tr><th>Pedido</th><th>Cliente</th><th>Prendas</th><th>Valor</th><th>Estado</th><th>Origen</th></tr></thead>
+              <tbody id="pedidos-crm"></tbody>
+            </table></div>
+            <p id="estado-pedidos" role="status"></p>
+          </section>
+        </div>
+        <div data-view="casos" hidden>
+          <h1>Casos del equipo</h1>
+          <section class="card">
+        <div class="case-filters"><label>Canal
+          <select id="filtro-canal">
+            <option value="">Todos</option>
+            <option>WhatsApp</option><option>Instagram</option><option>Facebook</option><option>Web</option>
+          </select>
+        </label>
+        <label>Asignación
+          <select id="filtro-asignacion">
+            <option value="">Todas</option>
+            <option value="mios">Mis casos</option>
+            <option value="sin-asignar">Sin asignar</option>
+          </select>
+        </label>
+        <label>Buscar caso
+          <input id="buscar-caso" type="search" maxlength="80" placeholder="Teléfono, motivo o pedido">
+        </label>
+        <label><input id="filtro-prioridad" type="checkbox"> Solo prioridad alta</label>
+        <label><input id="filtro-seguimiento" type="checkbox"> Seguimiento para hoy o vencido</label>
+        </div><p id="conteo-casos" role="status"></p>
         <ul id="casos"></ul>
+
+          </section>
+        </div>
+        <div data-view="comentarios" hidden><section id="instagram" hidden>
+          <h2>Comentarios de Instagram</h2>
+          <p>Revisá los borradores de prueba antes de usarlos.</p>
+          <p id="estado-comentarios" role="status"></p>
+          <ul id="lista-comentarios"></ul>
+        </section></div>
+        <div data-view="campanas" hidden><section id="seguimiento-comercial" hidden>
+          <h2>Seguimiento comercial</h2>
+          <p id="audiencia-comercial"></p>
+          <form id="campana">
+            <label>Identificador de campaña
+              <input name="campana" required minlength="3" maxlength="64" pattern="[a-zA-Z0-9_\-]{3,64}">
+            </label>
+            <label>Mensaje de prueba
+              <textarea name="mensaje" required maxlength="500"></textarea>
+            </label>
+            <button>Simular campaña</button>
+          </form>
+          <p id="estado-campana" role="status"></p>
+          <h3>Campañas simuladas recientes</h3>
+          <ul id="campanas-recientes"></ul>
+        </section></div>
+        <div data-view="reportes" hidden><section id="reporte" hidden>
+          <h2>Actividad diaria</h2>
+          <p id="configuracion-piloto"></p>
+          <p id="cola-mensajeria"></p>
+          <form id="filtro-reporte">
+            <label for="fecha-reporte">Fecha de Bogotá</label>
+            <input id="fecha-reporte" type="date">
+            <button>Consultar</button>
+            <button id="descargar-reporte" type="button">Descargar CSV</button>
+          </form>
+          <p id="estado-reporte" role="status"></p>
+          <table>
+            <thead><tr><th>Canal</th><th>Sede</th><th>Indicador</th><th>Cantidad</th><th>Valor de pedidos creados</th></tr></thead>
+            <tbody id="filas-reporte"></tbody>
+          </table>
+          <h3>Pagos verificados en el panel</h3>
+          <p id="caja-verificada"></p>
+          <table>
+            <thead><tr><th>Canal</th><th>Sede</th><th>Tipo</th><th>Pedidos</th><th>Prendas cobradas</th><th>Flete pagado</th><th>Recaudo pendiente</th></tr></thead>
+            <tbody id="filas-pagos"></tbody>
+          </table>
+        </section></div>
+
       </div>
-      <p id="estado" role="status"></p>
-    </section>
-  </main>
+    </main>
+  </div>
+  <dialog id="ficha-cliente" aria-labelledby="detalle-nombre">
+    <div class="detail-heading"><h2 id="detalle-nombre">Cliente</h2><button id="cerrar-ficha" type="button">Cerrar</button></div>
+    <p id="detalle-canal"></p>
+    <form id="form-ficha">
+      <label>Nombre visible<input id="nombre-ficha" required maxlength="80"></label>
+      <label>Etiqueta<input id="etiqueta-ficha" maxlength="40" placeholder="Por ejemplo, Recurrente"></label>
+      <button type="submit" class="primary">Guardar ficha</button>
+    </form>
+    <p id="estado-ficha" role="status"></p>
+    <h3>Conversación</h3><ol id="historial-ficha" class="thread"></ol>
+    <p id="carrito-ficha"></p>
+    <h3>Pedidos</h3><ul id="pedidos-ficha"></ul>
+  </dialog>
+  <dialog id="ficha-pedido" aria-labelledby="titulo-pedido">
+    <div class="detail-heading"><h2 id="titulo-pedido">Pedido</h2><button id="cerrar-pedido" type="button">Cerrar</button></div>
+    <p id="estado-ficha-pedido" role="status"></p>
+    <dl id="detalle-pedido" class="order-details"></dl>
+    <button id="chat-pedido" type="button" class="primary" hidden>Abrir conversación</button>
+  </dialog>
+  <dialog id="dialogo-rapidas">
+    <div class="detail-heading"><h2>Respuestas rápidas</h2><button id="cerrar-rapidas" type="button">Cerrar</button></div>
+    <label class="search-label">Buscar por atajo o texto<input id="buscar-rapidas" type="search" placeholder="Por ejemplo, /saludo"></label>
+    <ul id="lista-rapidas" class="quick-replies"></ul>
+    <details id="gestionar-rapidas" hidden>
+      <summary>Crear o editar respuestas</summary>
+      <form id="editor-rapidas">
+        <label>Atajo<input id="atajo-rapida" maxlength="32" pattern="[a-z0-9_\-]+" placeholder="por ejemplo, disponibilidad" required></label>
+        <label>Mensaje<textarea id="mensaje-rapida" rows="3" maxlength="1000" required></textarea></label>
+        <div class="composer-actions"><button class="primary" type="submit">Guardar respuesta</button><button id="nueva-rapida" type="button" hidden>Nueva</button><button id="borrar-rapida" type="button" hidden>Eliminar</button></div>
+      </form>
+    </details>
+    <p id="estado-rapidas" role="status"></p>
+  </dialog>
+  <dialog id="dialogo-reenvio" aria-labelledby="titulo-reenvio">
+    <div class="detail-heading"><h2 id="titulo-reenvio">Reenviar mensaje</h2><button id="cerrar-reenvio" type="button">Cancelar</button></div>
+    <blockquote id="mensaje-reenvio" class="quote-preview"></blockquote>
+    <form id="form-reenvio">
+      <label>Conversación de destino<select id="destino-reenvio" required></select></label>
+      <p id="estado-reenvio" role="status"></p>
+      <div class="composer-actions">
+        <button id="tomar-destino" type="button" hidden>Tomar conversación de destino</button>
+        <button id="enviar-reenvio" type="submit" class="primary" disabled>Reenviar mensaje</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

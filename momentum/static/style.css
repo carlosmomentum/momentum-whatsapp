@@ -25,3 +25,6 @@ dt { color: #b9c2b3; margin-top: 13px; }
 dd { margin: 3px 0; }
 ul { padding-left: 20px; overflow-wrap: anywhere; }
 @media (max-width: 720px) { .columns { grid-template-columns: 1fr; } }
+.attachment-viewer[open] { display: grid; gap: .75rem; width: min(46rem, calc(100vw - 2rem)); }
+.attachment-viewer img, .attachment-viewer video { width: auto; max-width: 100%; max-height: 64vh; }
+.attachment-viewer strong { overflow-wrap: anywhere; }

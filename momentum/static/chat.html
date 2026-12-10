@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chat de prueba · Momentum</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/adjuntos.js" defer></script>
+  <script src="/chat.js" defer></script>
+</head>
+<body>
+  <main class="narrow">
+    <h1>Chat de Momentum</h1>
+    <p>Usá datos ficticios en esta prueba.</p>
+    <ol id="mensajes" aria-label="Conversación" aria-live="polite"></ol>
+    <p id="estado" role="status">Abriendo el chat…</p>
+    <form id="chat">
+      <label for="mensaje">Mensaje</label>
+      <input id="mensaje" type="text" maxlength="1000" required autocomplete="off">
+      <button disabled>Enviar</button>
+    </form>
+  </main>
+</body>
+</html>

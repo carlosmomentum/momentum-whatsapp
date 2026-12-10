@@ -13,6 +13,16 @@
 <section>
 <p id="estado" role="status">Abriendo enlace privado…</p>
 <dl id="bolsa" hidden><dt>Bolsa</dt><dd id="referencia"></dd><dt>Prendas</dt><dd id="prendas"></dd><dt>Total</dt><dd id="total"></dd></dl>
+<form id="acceso" hidden>
+<label>Código recibido por WhatsApp <input name="codigo" required maxlength="16" autocomplete="off"></label>
+<button>Ver bolsa</button>
+</form>
+<form id="datos" hidden>
+<label>Nombre de quien recibe <input name="nombre" required minlength="2" maxlength="160" autocomplete="name"></label>
+<label>Municipio <input name="municipio" required minlength="2" maxlength="160" autocomplete="address-level2"></label>
+<label>Dirección de entrega <input name="direccion" required minlength="2" maxlength="160" autocomplete="street-address"></label>
+<button>Confirmar bolsa</button>
+</form>
 <button id="confirmar" type="button" hidden>Confirmar bolsa</button>
 </section>
 </main>
