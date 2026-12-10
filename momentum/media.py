@@ -4,7 +4,7 @@ import json
 import re
 import logging
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -24,6 +24,7 @@ class GarmentReference:
     name: str
     mime: str
     photo: bytes
+    articles_by_size: dict[str, str] = field(default_factory=dict)
 
 
 def load_references(filename):
@@ -44,7 +45,14 @@ def load_references(filename):
             data = stream.read(512 * 1024 + 1)
         if not data or len(data) > 512 * 1024:
             raise ValueError("La foto de referencia supera el tamaño de prueba")
-        references.append(GarmentReference(code, name, mime, data))
+        articles = entry.get("articulos_por_talla", {})
+        if not isinstance(articles, dict) or any(
+            not re.fullmatch(r"xxl|xl|xs|s|m|l|[0-9]{2}", size)
+            or not isinstance(article, str) or not re.fullmatch(r"[1-9][0-9]{0,14}", article)
+            for size, article in articles.items()
+        ):
+            raise ValueError("Artículos de Effi por talla inválidos")
+        references.append(GarmentReference(code, name, mime, data, articles))
     if len({reference.code for reference in references}) != len(references):
         raise ValueError("Se repitió una referencia de catálogo")
     return tuple(references)

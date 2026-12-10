@@ -9,9 +9,9 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from .conversation import (ADVISOR, CODE, CONFIRM, GREETING, NAME, ORDER, POST_SALE, SALE, TRACKING, VIDEO_CAPTION,
                            message_words, normalize, requests_order, respond)
 from . import attachments, history, outreach, reports, sales
-from .catalog import source_managed
+from .catalog import parse_filters, source_managed
 from .crm import record_order
-from .media import MEDIA_ID, TYPES as MEDIA_TYPES
+from .media import GarmentReference, MEDIA_ID, TYPES as MEDIA_TYPES
 from .panel import SaleTemporarilyUnavailable
 from .social_delivery import WINDOW, window_deadline, window_open
 from .store import now
@@ -263,6 +263,11 @@ def process_one(store, tenant, simulated, classifier=None, panel=None, keep_hist
             panel_result = ("send", invitation) if invitation else ("review", None)
     elif name:
         panel_result = ("review", panel.candidate(name))
+    if stock_lookup and conversation_open and media_result:
+        _, reference = media_result
+        if isinstance(reference, GarmentReference):
+            size = parse_filters(message_words(caption)).size
+            stock_article = reference.articles_by_size.get(size)
     stock_reply = stock_lookup(stock_article, by_id=True) if stock_article is not None else (
         stock_lookup(stock_sku) if stock_sku is not None else None)
     hint = (classify_event(store, tenant, event, classifier)
@@ -276,7 +281,7 @@ def process_one(store, tenant, simulated, classifier=None, panel=None, keep_hist
             if event["kind"] in {"audio", "image"}:
                 if media_result is not None:
                     answer = respond(store, db, tenant, event["sender"], caption, media_result=media_result,
-                                     effi_inventory=effi_inventory)
+                                     effi_inventory=effi_inventory, stock_reply=stock_reply)
             elif event["kind"] == "panel_resume" and panel_result is None:
                 db.execute("UPDATE chats SET stage='team' WHERE tenant=? AND sender=? AND stage='panel_resume'",
                            (tenant, event["sender"]))

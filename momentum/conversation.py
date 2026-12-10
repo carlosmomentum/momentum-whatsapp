@@ -123,6 +123,8 @@ def respond(store, db, tenant, sender, body, hint=None, panel_result=None, *, me
                 stage("media_reference", candidate=result.code)
             store.record(db, tenant, "posible_coincidencia_visual")
             size = parse_filters(message_words(body)).size if body and chat["stage"] == "idle" else None
+            if size and stock_reply:
+                return f"La foto parece coincidir con {result.name}, talla {size.upper()}. {stock_reply}"
             if size:
                 return respond(store, db, tenant, sender, f"talla {size}", effi_inventory=effi_inventory)
             return (f"La captura parece coincidir con {result.name} (referencia {result.code}). "
