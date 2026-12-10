@@ -139,7 +139,6 @@ class EffiArticleInventory:
     def lookup_reply(self, code, *, by_id=False):
         if not CODE.fullmatch(code) or (by_id and not code.isdecimal()):
             return STALE_MESSAGE
-        label = f"el artículo {code}" if by_id else f"el SKU {code.upper()}"
         try:
             if by_id:
                 matches = [item for item in self.articles(article_id=code) if str(item["id"]) == code]
@@ -147,14 +146,16 @@ class EffiArticleInventory:
                 matches = [item for item in self.articles(reference=code)
                            if str(item.get("referencia") or "").strip().casefold() == code.casefold()]
             if not matches:
-                return f"No encontré {label} en Effi para las sedes consultadas."
+                return "No pude confirmar la disponibilidad de esa prenda."
             if len(matches) != 1:
                 return STALE_MESSAGE
             stock = self._stock(matches[0])
         except (OSError, ValueError, KeyError, TypeError, AttributeError, HTTPException):
             return STALE_MESSAGE
-        summary = " · ".join(f"{LOCATIONS[location]}: {quantity}" for location, quantity in stock.items())
-        return f"Existencias en Effi para {label}: {summary}. El equipo puede ayudarte a apartar la prenda."
+        available = [f"{quantity} en {LOCATIONS[location]}" for location, quantity in stock.items() if quantity > 0]
+        if not available:
+            return "Por ahora no la tenemos disponible."
+        return f"Sí, tenemos {' y '.join(available)}."
 
     def inventory(self, skus, captured):
         matched = set()
