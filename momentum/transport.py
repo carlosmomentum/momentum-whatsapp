@@ -90,7 +90,10 @@ def events(payload, waba, number, media_enabled=False, observed=None, *, require
                 elif media_enabled and kind in {"audio", "image"}:
                     identifier = message.get(kind, {}).get("id")
                     if isinstance(identifier, str) and MEDIA_ID.fullmatch(identifier):
-                        yield ("message:" + key, message["from"], identifier, kind, "queued")
+                        caption = message[kind].get("caption")
+                        body = (json.dumps([identifier, caption[:2048]]) if kind == "image"
+                                and isinstance(caption, str) and caption.strip() else identifier)
+                        yield ("message:" + key, message["from"], body, kind, "queued")
             for status in value.get("statuses", []):
                 key, state = status["id"], status["status"]
                 if isinstance(key, str) and 0 < len(key) <= 256 and state in STATUSES:
@@ -203,13 +206,17 @@ def process_one(store, tenant, simulated, classifier=None, panel=None, keep_hist
         return False
     media_result = None
     captured = None
+    caption = ""
     if media and event["kind"] in {"audio", "image"}:
         with store.transaction() as db:
             blocked = db.execute("SELECT 1 FROM settings WHERE tenant=? AND paused=1", (tenant,)).fetchone()
             active = db.execute("SELECT 1 FROM chats WHERE tenant=? AND sender=? AND stage='team'",
                                 (tenant, event["sender"])).fetchone()
+        identifier = event["body"]
+        if event["kind"] == "image" and identifier.startswith("["):
+            identifier, caption = json.loads(identifier)
         if not simulated and keep_history:
-            downloaded = media.fetch(event["kind"], event["body"])
+            downloaded = media.fetch(event["kind"], identifier)
             if downloaded:
                 data, mime = downloaded
                 kind = event["kind"]
@@ -221,7 +228,7 @@ def process_one(store, tenant, simulated, classifier=None, panel=None, keep_hist
             if not blocked and not active and media_result is None:
                 media_result = (event["kind"], None)
         elif not blocked and not active:
-            media_result = (event["kind"], media.analyze(event["kind"], event["body"]))
+            media_result = (event["kind"], media.analyze(event["kind"], identifier))
     panel_result = None
     order_id = None
     if sale is not None:
@@ -268,7 +275,7 @@ def process_one(store, tenant, simulated, classifier=None, panel=None, keep_hist
             answer = None
             if event["kind"] in {"audio", "image"}:
                 if media_result is not None:
-                    answer = respond(store, db, tenant, event["sender"], "", media_result=media_result,
+                    answer = respond(store, db, tenant, event["sender"], caption, media_result=media_result,
                                      effi_inventory=effi_inventory)
             elif event["kind"] == "panel_resume" and panel_result is None:
                 db.execute("UPDATE chats SET stage='team' WHERE tenant=? AND sender=? AND stage='panel_resume'",
@@ -314,6 +321,8 @@ def process_one(store, tenant, simulated, classifier=None, panel=None, keep_hist
             body = "Nota de voz recibida" if event["kind"] == "audio" else "Imagen recibida"
             if event["kind"] == "audio" and media_result and isinstance(media_result[1], str):
                 body = "Transcripción de la nota de voz: " + media_result[1]
+            if caption:
+                body += ": " + caption
             identifier = attachments.save(db, tenant, event["sender"], captured) if captured else None
             history.append(db, tenant, event["sender"], "cliente", body, attachment=identifier, provider_id=provider_id)
         social = (social_senders or {}).get(event["kind"])

@@ -6,7 +6,7 @@ import logging
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request
 
@@ -88,6 +88,8 @@ class TestMedia:
                 return None
             mime = str(details.get("mime_type", "")).split(";", 1)[0].lower()
             size = details.get("file_size")
+            if isinstance(size, str) and re.fullmatch(r"[0-9]{1,10}", size):
+                size = int(size)
             url = details.get("url")
             if mime not in TYPES[kind] or type(size) is not int or not 0 < size <= LIMIT or not isinstance(url, str):
                 return None
@@ -99,15 +101,22 @@ class TestMedia:
             if len(data) != size:
                 return None
             return data, mime
+        except HTTPError as error:
+            logger.warning("Meta rechazó la descarga del adjunto (HTTP %s)", error.code)
+            return None
         except (URLError, OSError, ValueError, TypeError, KeyError, AttributeError):
             logger.warning("No se pudo descargar un adjunto del número de prueba")
             return None
 
     def interpret(self, kind, data, mime):
         if not self.key:
+            logger.info("Análisis del adjunto desactivado en el servicio de prueba")
             return None
         try:
             return self._audio(data, mime) if kind == "audio" else self._image(data, mime)
+        except HTTPError as error:
+            logger.warning("OpenAI rechazó el análisis del adjunto (HTTP %s)", error.code)
+            return None
         except (URLError, OSError, ValueError, TypeError, KeyError, AttributeError):
             logger.warning("No se pudo analizar un adjunto del número de prueba")
             return None
